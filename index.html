@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CONEXCO â€” Panel de AdministraciÃ³n</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0D1B2A; color: #fff; min-height: 100vh; }
+    .container { max-width: 900px; margin: 0 auto; padding: 20px; }
+    h1 { font-size: 24px; margin-bottom: 8px; }
+    .subtitle { color: #aaa; margin-bottom: 24px; font-size: 14px; }
+    .search-box { display: flex; gap: 8px; margin-bottom: 20px; }
+    .search-box input { flex: 1; padding: 10px 14px; border: 1px solid #334; border-radius: 8px; background: #1a2a3a; color: #fff; font-size: 14px; }
+    .search-box input::placeholder { color: #667; }
+    .search-box button { padding: 10px 20px; border: none; border-radius: 8px; background: #4CAF50; color: #fff; font-weight: 600; cursor: pointer; }
+    .search-box button:hover { background: #43a047; }
+    .stats { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+    .stat { background: #1a2a3a; border-radius: 8px; padding: 12px 16px; flex: 1; min-width: 120px; }
+    .stat-label { color: #888; font-size: 12px; text-transform: uppercase; }
+    .stat-value { font-size: 24px; font-weight: bold; margin-top: 4px; }
+    .stat-value.green { color: #4CAF50; }
+    .stat-value.red { color: #f44336; }
+    .stat-value.blue { color: #2196F3; }
+    table { width: 100%; border-collapse: collapse; background: #1a2a3a; border-radius: 8px; overflow: hidden; }
+    th { background: #0D1B2A; padding: 12px; text-align: left; font-size: 12px; text-transform: uppercase; color: #888; }
+    td { padding: 12px; border-top: 1px solid #223; font-size: 14px; }
+    tr:hover { background: #223344; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+    .badge-active { background: #1b5e20; color: #4CAF50; }
+    .badge-blocked { background: #b71c1c; color: #f44336; }
+    .btn { padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
+    .btn-block { background: #f44336; color: #fff; }
+    .btn-block:hover { background: #d32f2f; }
+    .btn-unblock { background: #4CAF50; color: #fff; }
+    .btn-unblock:hover { background: #388e3c; }
+    .btn-delete { background: #666; color: #fff; }
+    .btn-delete:hover { background: #555; }
+    .btn-danger { background: #d32f2f; color: #fff; }
+    .btn-danger:hover { background: #b71c1c; }
+    .empty { text-align: center; padding: 40px; color: #667; }
+    .loading { text-align: center; padding: 40px; color: #888; }
+    .toast { position: fixed; bottom: 20px; right: 20px; padding: 12px 20px; border-radius: 8px; color: #fff; font-size: 14px; z-index: 1000; animation: fadeIn 0.3s; }
+    .toast-success { background: #2e7d32; }
+    .toast-error { background: #c62828; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .devices-list { overflow-x: auto; }
+    .email-cell { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .device-id { font-family: monospace; font-size: 12px; color: #888; }
+    .date-cell { font-size: 12px; color: #888; white-space: nowrap; }
+    .actions { display: flex; gap: 4px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>CONEXCO â€” Panel de Licencias</h1>
+    <p class="subtitle">Gestiona los dispositivos que usan tu app</p>
+
+    <div class="stats" id="stats">
+      <div class="stat"><div class="stat-label">Total</div><div class="stat-value blue" id="stat-total">0</div></div>
+      <div class="stat"><div class="stat-label">Activos</div><div class="stat-value green" id="stat-active">0</div></div>
+      <div class="stat"><div class="stat-label">Bloqueados</div><div class="stat-value red" id="stat-blocked">0</div></div>
+    </div>
+
+    <div class="search-box">
+      <input type="text" id="search" placeholder="Buscar por email, nombre o device ID..." />
+      <button onclick="loadDevices()">Buscar</button>
+      <button onclick="document.getElementById('search').value=''; loadDevices()" style="background:#555">Limpiar</button>
+    </div>
+
+    <div class="devices-list">
+      <div id="content" class="loading">Cargando dispositivos...</div>
+    </div>
+  </div>
+
+  <script>
+    // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+    // ConfiguraciÃ³n â€” CAMBIAR ESTOS VALORES
+    // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+    const SUPABASE_URL = 'https://uffzfagbvhztyrcdhysp.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_0UcLA4mlALVRmcy8ShMIAA_ofd0Fo8i';
+    // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+
+    const headers = {
+      'apikey': SUPABASE_ANON_KEY,
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+    };
+
+    async function rpc(fn, params = {}) {
+      const url = `${SUPABASE_URL}/rest/v1/rpc/${fn}`;
+      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(params) });
+      if (!res.ok) throw new Error(`Error ${res.status}`);
+      return res.json();
+    }
+
+    function toast(msg, type = 'success') {
+      const el = document.createElement('div');
+      el.className = `toast toast-${type}`;
+      el.textContent = msg;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 3000);
+    }
+
+    function formatDate(iso) {
+      if (!iso) return 'â€”';
+      const d = new Date(iso);
+      return d.toLocaleDateString('es-VE') + ' ' + d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    let allDevices = [];
+
+    async function loadDevices() {
+      const search = document.getElementById('search').value.trim();
+      const content = document.getElementById('content');
+      content.innerHTML = '<div class="loading">Cargando...</div>';
+
+      try {
+        allDevices = await rpc('list_devices', { p_search: search || null });
+        if (!Array.isArray(allDevices)) allDevices = [];
+        renderDevices(allDevices);
+        updateStats(allDevices);
+      } catch (e) {
+        content.innerHTML = `<div class="empty">Error al cargar: ${e.message}</div>`;
+      }
+    }
+
+    function updateStats(devices) {
+      document.getElementById('stat-total').textContent = devices.length;
+      document.getElementById('stat-active').textContent = devices.filter(d => !d.is_blocked).length;
+      document.getElementById('stat-blocked').textContent = devices.filter(d => d.is_blocked).length;
+    }
+
+    function renderDevices(devices) {
+      const content = document.getElementById('content');
+      if (devices.length === 0) {
+        content.innerHTML = '<div class="empty">No se encontraron dispositivos</div>';
+        return;
+      }
+
+      content.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Estado</th>
+              <th>Email</th>
+              <th>Negocio</th>
+              <th>Device ID</th>
+              <th>VersiÃ³n</th>
+              <th>Registro</th>
+              <th>Ãšltima vez</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${devices.map(d => `
+              <tr>
+                <td><span class="badge ${d.is_blocked ? 'badge-blocked' : 'badge-active'}">${d.is_blocked ? 'BLOQUEADO' : 'ACTIVO'}</span></td>
+                <td class="email-cell" title="${d.email || ''}">${d.email || 'â€”'}</td>
+                <td>${d.store_name || 'â€”'}</td>
+                <td class="device-id" title="${d.device_id}">${d.device_id.substring(0, 12)}...</td>
+                <td>${d.app_version || 'â€”'}</td>
+                <td class="date-cell">${formatDate(d.created_at)}</td>
+                <td class="date-cell">${formatDate(d.last_check)}</td>
+                <td class="actions">
+                  ${d.is_blocked
+                    ? `<button class="btn btn-unblock" onclick="unblock('${d.device_id}')">Desbloquear</button>`
+                    : `<button class="btn btn-block" onclick="block('${d.device_id}')">Bloquear</button>`
+                  }
+                  <button class="btn btn-delete" onclick="deleteDevice('${d.device_id}')">Eliminar</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function block(deviceId) {
+      const reason = prompt('RazÃ³n del bloqueo (opcional):');
+      if (reason === null) return;
+      try {
+        await rpc('block_device', { p_device_id: deviceId, p_reason: reason || null });
+        toast('Dispositivo bloqueado');
+        loadDevices();
+      } catch (e) {
+        toast('Error al bloquear: ' + e.message, 'error');
+      }
+    }
+
+    async function unblock(deviceId) {
+      if (!confirm('Â¿Desbloquear este dispositivo?')) return;
+      try {
+        await rpc('unblock_device', { p_device_id: deviceId });
+        toast('Dispositivo desbloqueado');
+        loadDevices();
+      } catch (e) {
+        toast('Error al desbloquear: ' + e.message, 'error');
+      }
+    }
+
+    async function deleteDevice(deviceId) {
+      if (!confirm('Â¿Eliminar este registro? Esta acciÃ³n no se puede deshacer.')) return;
+      try {
+        await rpc('delete_device', { p_device_id: deviceId });
+        toast('Dispositivo eliminado');
+        loadDevices();
+      } catch (e) {
+        toast('Error al eliminar: ' + e.message, 'error');
+      }
+    }
+
+    // Buscar con Enter
+    document.getElementById('search').addEventListener('keydown', e => {
+      if (e.key === 'Enter') loadDevices();
+    });
+
+    // Cargar al abrir
+    loadDevices();
+  </script>
+</body>
+</html>
